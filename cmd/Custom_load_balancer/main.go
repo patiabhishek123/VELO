@@ -66,7 +66,7 @@ func main() {
 	}
 
 	// Start health check
-	go pool.HealthCheck()
+	go pool.HealthCheck(cfg.Health.Interval, cfg.Health.Timeout)
 
 	// Create circuit breaker with config
 	breaker := circuit.NewBreaker(cfg.Circuit.FailureThreshold, cfg.Circuit.Timeout)

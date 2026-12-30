@@ -32,6 +32,7 @@ func (p *BackendPool) AddBackend(b *Backend) {
 
 func (p *BackendPool) GetHealthyBackends() []*Backend {
 	p.mu.RLock()
+	defer p.mu.RUnlock()
 
 	healthy := make([]*Backend, 0)
 	for _, b := range p.backends {
@@ -63,16 +64,18 @@ func (p *BackendPool) GetAllBackends() []*Backend {
 	return result
 }
 
-func (p *BackendPool) HealthCheck(){
+// HealthCheck probes every backend, then waits for interval before the next round.
+// It never returns, so run it in its own goroutine.
+func (p *BackendPool) HealthCheck(interval, timeout time.Duration) {
 	for {
 		x:=p.GetAllBackends()
 		for _,b:=range x{
-			alive := b.isBackendAlive()
+			alive := b.isBackendAlive(timeout)
 			b.SetHealthy(alive)
 
 			log.Printf("Backend %s alive: %v\n", b.URL, alive)
-
-			time.Sleep(5* time.Second)
 		}
+
+		time.Sleep(interval)
 	}
 }

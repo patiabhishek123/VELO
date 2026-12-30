@@ -126,11 +126,26 @@ func LoadConfigWithEnv(filePath string) (*Config, error) {
 		cfg.Strategy = strategy
 	}
 	if interval := os.Getenv("HEALTH_CHECK_INTERVAL"); interval != "" {
-		d, _ := time.ParseDuration(interval)
+		d, err := time.ParseDuration(interval)
+		if err != nil {
+			return nil, fmt.Errorf("invalid HEALTH_CHECK_INTERVAL: %w", err)
+		}
 		cfg.Health.Interval = d
+	}
+	if timeout := os.Getenv("HEALTH_CHECK_TIMEOUT"); timeout != "" {
+		d, err := time.ParseDuration(timeout)
+		if err != nil {
+			return nil, fmt.Errorf("invalid HEALTH_CHECK_TIMEOUT: %w", err)
+		}
+		cfg.Health.Timeout = d
 	}
 	if threshold := os.Getenv("CIRCUIT_FAILURE_THRESHOLD"); threshold != "" {
 		fmt.Sscanf(threshold, "%d", &cfg.Circuit.FailureThreshold)
+	}
+
+	// A zero interval would probe in a busy loop; a zero timeout would never time out.
+	if cfg.Health.Interval <= 0 || cfg.Health.Timeout <= 0 {
+		return nil, fmt.Errorf("health interval and timeout must be greater than zero")
 	}
 
 	return cfg, nil

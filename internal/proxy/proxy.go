@@ -24,43 +24,55 @@ func NewLoadBalancer(strategy balancer.Strategy, breaker *circuit.Breaker) *Load
 }
 
 func (lb *LoadBalancer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	pool := lb.strategy.Pool()
+	metrics.IncTotalRequests(pool)
+
 	backend := lb.strategy.NextBackend()
-	fmt.Println("Forwarding to:", backend.URL)
-
-	// increment total requests for the pool
-	if pool := lb.strategy.Pool(); pool != nil {
-		metrics.IncTotalRequests(pool)
-	}
-
 	if backend == nil {
+		metrics.IncFailedRequests(pool)
 		http.Error(w, "No healthy backends", http.StatusServiceUnavailable)
 		return
 	}
 
 	if !lb.breaker.AllowRequest(backend) {
+		metrics.IncFailedRequests(pool)
 		http.Error(w, "Backend temporarily unavailable", http.StatusServiceUnavailable)
 		return
 	}
 
+	fmt.Println("Forwarding to:", backend.URL)
+
 	target, _ := url.Parse(backend.URL)
 	proxy := httputil.NewSingleHostReverseProxy(target)
 
+	// succeeded stays false if the backend errors, or if ServeHTTP panics
+	// because the response was cut off partway through.
+	succeeded := false
+	upstreamError := false
+
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
-		lb.breaker.RecordFailures(backend)
+		upstreamError = true
 		http.Error(w, "Upstream error", http.StatusBadGateway)
 	}
 
 	backend.IncrementConnections()
-	if pool := lb.strategy.Pool(); pool != nil {
-		metrics.IncActiveConnections(pool)
-	}
+	metrics.IncActiveConnections(pool)
 	defer func() {
 		backend.DecrementConnections()
-		if pool := lb.strategy.Pool(); pool != nil {
-			metrics.DecActiveConnections(pool)
+		metrics.DecActiveConnections(pool)
+
+		switch {
+		case succeeded:
+			lb.breaker.RecordSuccess(backend)
+		case r.Context().Err() != nil:
+			// The client went away, which says nothing about the backend.
+			lb.breaker.RecordCanceled(backend)
+		default:
+			lb.breaker.RecordFailures(backend)
+			metrics.IncFailedRequests(pool)
 		}
 	}()
 
 	proxy.ServeHTTP(w, r)
-	lb.breaker.RecordSuccess(backend)
+	succeeded = !upstreamError
 }

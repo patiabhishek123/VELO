@@ -61,6 +61,19 @@ func (br *Breaker) RecordFailures(b *balancer.Backend) {
         b.SetLastFailureTime(time.Now())
     }
 }
+
+// RecordCanceled handles a request abandoned by the client. It is neither a
+// success nor a failure, but a canceled half-open probe must release its slot
+// so that the next request can probe the backend instead.
+func (br *Breaker) RecordCanceled(b *balancer.Backend) {
+    br.mu.Lock()
+    defer br.mu.Unlock()
+
+    if b.CircuitState == balancer.HalfOpen {
+        b.SetCircuitState(balancer.Open)
+    }
+}
+
 func (br *Breaker) RecordSuccess(b *balancer.Backend) {
     br.mu.Lock()
     defer br.mu.Unlock()

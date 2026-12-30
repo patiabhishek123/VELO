@@ -92,12 +92,10 @@ func (b *Backend) IncrementFailures() {
 	b.FailureCount++
 }
 
-func(b *Backend) isBackendAlive() bool {
-	b.mu.Lock()
+func (b *Backend) isBackendAlive(timeout time.Duration) bool {
 	client := http.Client{
-		Timeout: 2 * time.Second,
+		Timeout: timeout,
 	}
-	b.mu.Unlock()
 
 	resp, err := client.Get(b.URL + "/health")
 	if err != nil {
