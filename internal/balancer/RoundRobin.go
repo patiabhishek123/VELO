@@ -99,15 +99,15 @@ func NewRoundRobin(pool *BackendPool) *RoundRobin {
 	}
 }
 
-func (r *RoundRobin) NextBackend() *Backend {
-	healthy := r.pool.GetHealthyBackends()
+func (r *RoundRobin) NextBackend(available func(*Backend) bool) *Backend {
+	candidates := r.pool.GetAvailableBackends(available)
 
-	if len(healthy) == 0 {
+	if len(candidates) == 0 {
 		return nil
 	}
 
 	index := atomic.AddUint64(&r.pool.counter, 1)
-	return healthy[index%uint64(len(healthy))]
+	return candidates[index%uint64(len(candidates))]
 }
 
 func (r *RoundRobin) Pool() *BackendPool {

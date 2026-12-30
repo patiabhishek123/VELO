@@ -23,20 +23,26 @@ func NewLoadBalancer(strategy balancer.Strategy, breaker *circuit.Breaker) *Load
 	}
 }
 
+// pickBackend returns a backend that is healthy and accepted by the breaker, or
+// nil if there is none. It retries because another request can claim a
+// recovering backend's single probe between selection and AllowRequest.
+func (lb *LoadBalancer) pickBackend() *balancer.Backend {
+	for {
+		backend := lb.strategy.NextBackend(lb.breaker.IsAvailable)
+		if backend == nil || lb.breaker.AllowRequest(backend) {
+			return backend
+		}
+	}
+}
+
 func (lb *LoadBalancer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	pool := lb.strategy.Pool()
 	metrics.IncTotalRequests(pool)
 
-	backend := lb.strategy.NextBackend()
+	backend := lb.pickBackend()
 	if backend == nil {
 		metrics.IncFailedRequests(pool)
-		http.Error(w, "No healthy backends", http.StatusServiceUnavailable)
-		return
-	}
-
-	if !lb.breaker.AllowRequest(backend) {
-		metrics.IncFailedRequests(pool)
-		http.Error(w, "Backend temporarily unavailable", http.StatusServiceUnavailable)
+		http.Error(w, "No available backends", http.StatusServiceUnavailable)
 		return
 	}
 

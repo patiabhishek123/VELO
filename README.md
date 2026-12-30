@@ -138,14 +138,14 @@
    │
 2. LoadBalancer.ServeHTTP() intercepts request
    │
-3. Check circuit breaker status
-   ├─ If Open → return ServiceUnavailable
+3. Get strategy (RoundRobin / LeastConnection)
    │
-4. Get strategy (RoundRobin / LeastConnection)
-   │
-5. Strategy.NextBackend() selects healthy backend
-   ├─ RoundRobin: atomic counter % healthy backends count
+4. Strategy.NextBackend() selects a healthy backend, skipping open circuits
+   ├─ RoundRobin: atomic counter % available backends count
    ├─ LeastConnection: select backend with minimum active connections
+   ├─ If none available → return ServiceUnavailable
+   │
+5. Circuit breaker confirms the chosen backend (AllowRequest)
    │
 6. Record metrics
    ├─ Increment TotalRequests
@@ -269,7 +269,7 @@ Defines how backends are selected.
 
 ```go
 type Strategy interface {
-    NextBackend() *Backend
+    NextBackend(available func(*Backend) bool) *Backend
     Pool() *BackendPool
 }
 ```
@@ -337,7 +337,8 @@ Implements the circuit breaker pattern to prevent cascading failures.
 - `lastFailureTime` - When the last failure occurred
 
 **Key Methods:**
-- `AllowRequest(backend)` - Check if request should proceed
+- `IsAvailable(backend)` - Check if a request would be accepted, without changing state
+- `AllowRequest(backend)` - Accept or reject a request (moves Open to HalfOpen after the timeout)
 - `RecordSuccess(backend)` - Reset failure count
 - `RecordFailures(backend)` - Increment failure count, possibly open circuit
 
@@ -374,7 +375,7 @@ The main request handler that ties everything together.
 
 **Error Handling:**
 - If no healthy backends: return 503 Service Unavailable
-- If circuit breaker open: return 503 Service Unavailable
+- If every healthy backend has an open circuit: return 503 Service Unavailable
 - If backend error: return 502 Bad Gateway, record failure
 
 ---
@@ -645,7 +646,7 @@ curl -s http://localhost:8090/metrics | jq '.[] | .total_requests'
 **Response:**
 - Success: Forward response from backend
 - No healthy backends: `503 Service Unavailable`
-- Circuit breaker open: `503 Service Unavailable`
+- Every healthy backend has an open circuit: `503 Service Unavailable`
 - Backend error: `502 Bad Gateway`
 
 **Example:**
@@ -718,7 +719,9 @@ type CustomStrategy struct {
     pool *BackendPool
 }
 
-func (s *CustomStrategy) NextBackend() *Backend {
+func (s *CustomStrategy) NextBackend(available func(*Backend) bool) *Backend {
+    // Only choose from these; return nil if there are none
+    candidates := s.pool.GetAvailableBackends(available)
     // Your custom logic here
     return selected_backend
 }

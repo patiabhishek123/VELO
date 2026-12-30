@@ -44,6 +44,17 @@ func (p *BackendPool) GetHealthyBackends() []*Backend {
 
 }
 
+// GetAvailableBackends returns the healthy backends for which available returns true.
+func (p *BackendPool) GetAvailableBackends(available func(*Backend) bool) []*Backend {
+	result := make([]*Backend, 0)
+	for _, b := range p.GetHealthyBackends() {
+		if available(b) {
+			result = append(result, b)
+		}
+	}
+	return result
+}
+
 // func (p *BackendPool) RemoveBackend(b *Backend)
 
 func (p *BackendPool) GetNextBackendRR() *Backend {

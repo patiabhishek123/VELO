@@ -20,6 +20,22 @@ func  NewBreaker(failureThreashold int,cooldown time.Duration) *Breaker{
 		cooldown: cooldown,
 	}
 }
+
+// IsAvailable reports whether AllowRequest would currently accept b, without
+// changing its state. Strategies use it to skip backends with an open circuit.
+func (br *Breaker) IsAvailable(b *balancer.Backend) bool {
+    br.mu.Lock()
+    defer br.mu.Unlock()
+
+    switch b.CircuitState {
+    case balancer.Open:
+        return time.Since(b.LastFailureTime) > br.cooldown
+    case balancer.HalfOpen:
+        return false
+    }
+    return true
+}
+
 func (br *Breaker) AllowRequest(b *balancer.Backend) bool {
     br.mu.Lock()
     defer br.mu.Unlock()

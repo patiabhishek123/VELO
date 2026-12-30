@@ -12,17 +12,17 @@ func NewLeastCount(pool *BackendPool) *leastConn {
 	}
 }
 
-func (lc *leastConn) NextBackend() *Backend {
+func (lc *leastConn) NextBackend(available func(*Backend) bool) *Backend {
 
-	healthy := lc.pool.GetHealthyBackends()
+	candidates := lc.pool.GetAvailableBackends(available)
 
-	if len(healthy) == 0 {
+	if len(candidates) == 0 {
 		return nil
 	}
 
 	var selected *Backend
 	minConn := int64(-1)
-	for _, b := range healthy {
+	for _, b := range candidates {
 		conn := b.ActiveConnections
 
 		if minConn == -1 || conn < minConn {
