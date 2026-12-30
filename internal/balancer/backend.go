@@ -50,7 +50,13 @@ func (b *Backend) DecrementConnections() {
 	b.mu.Unlock()
 }
 
+// Connections returns the current number of active connections.
+func (b *Backend) Connections() int64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 
+	return b.ActiveConnections
+}
 
 func (b *Backend) IsHealthy() bool {
 	b.mu.Lock()

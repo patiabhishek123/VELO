@@ -23,7 +23,7 @@ func (lc *leastConn) NextBackend(available func(*Backend) bool) *Backend {
 	var selected *Backend
 	minConn := int64(-1)
 	for _, b := range candidates {
-		conn := b.ActiveConnections
+		conn := b.Connections()
 
 		if minConn == -1 || conn < minConn {
 			minConn = conn
